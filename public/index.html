@@ -12,7 +12,8 @@
         
         input, select, button { width: 100%; padding: 12px; margin-bottom: 5px; border-radius: 5px; border: none; box-sizing: border-box; }
         button { background: #00bfff; font-weight: bold; cursor: pointer; }
-        .logout-btn { background: #ff4500; margin-top: 10px; }
+        .logout-btn { background: #ff4500; margin-top: 10px; width: 49%; display: inline-block; }
+        .pass-btn { background: #ffc107; color: #000; margin-top: 10px; width: 49%; display: inline-block; }
         .panic-btn { background: #ff0000; color: #fff; margin-top: 10px; }
         
         /* Status-Tabelle */
@@ -25,7 +26,6 @@
         .status-pause { color: #ffcc00; font-weight: bold; }
         .status-emergency { color: #ff0055; font-weight: bold; }
 
-        /* Horizontale Tabelle für die Status-Knöpfe */
         .status-btn-table { width: 100%; border-collapse: collapse; margin-top: 10px; background: #111; border: 1px solid #444; }
         .status-btn-table td { padding: 5px; text-align: center; }
         .status-btn-table button { margin-bottom: 0; }
@@ -42,7 +42,6 @@
     </div>
 
     <div id="chat" style="display:none;">
-        <!-- Aktueller Status ganz oben -->
         <div style="background: #111; border: 1px solid #444; padding: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; border-radius: 5px;">
             <h3 style="margin:0;">STATUS: <span id="myStatus" style="color: #00ff00;">Verfügbar</span></h3>
             <div>
@@ -51,6 +50,7 @@
             </div>
         </div>
         
+        <button class="pass-btn" onclick="changeMyPassword()">PW ÄNDERN</button>
         <button class="logout-btn" onclick="logout()">AUSLOGGEN</button>
         <button class="panic-btn" onclick="triggerPanic()">PANIK BUTTON</button>
 
@@ -58,13 +58,11 @@
         <input id="msgInput" placeholder="Nachricht...">
         <button onclick="send('CHAT', document.getElementById('msgInput').value)">SENDEN</button>
         
-        <!-- Status-Anzeige als Tabelle unter dem Chat -->
         <div style="margin-top: 20px;">
             <h3 style="margin-bottom: 5px; color: #aaa;">AKTIVE STATIONEN & STATUS</h3>
             <div id="userListContainer"></div>
         </div>
 
-        <!-- Horizontale Tabelle für Status-Knöpfe unter der Status-Tabelle -->
         <table class="status-btn-table">
             <tr>
                 <td><button onclick="setStatus('Verfügbar')" style="background: #28a745; color:#fff;">Verfügbar</button></td>
@@ -80,12 +78,17 @@
             
             <button onclick="socket.emit('clearChat')" style="background: #ff8c00; color:#fff; margin-bottom: 10px;">CHAT LEEREN</button>
             
-            <!-- DEV Belastungstest Button -->
             <div id="devStressTest" style="display:none; margin-bottom: 10px;">
                 <button onclick="runStressTest()" style="background: #9c27b0; color:#fff;">Belastungstest starten (10 Nachrichten)</button>
             </div>
             
             <div id="adminUserList"></div>
+
+            <!-- DEV Bereich: Alle DB-Konten (auch offline) verwalten -->
+            <div id="devDbManager" style="display:none; margin-top: 15px; border-top: 1px solid #555; padding-top: 10px;">
+                <h4 style="margin:5px 0; color: #ff6666;">Datenbank-Konten (Online & Offline):</h4>
+                <div id="dbUserListContainer"></div>
+            </div>
 
             <!-- Nur für DEV sichtbar: Account-Erstellung -->
             <div id="devAccountCreator" style="display:none; margin-top: 15px; border-top: 1px solid #555; padding-top: 10px;">
@@ -142,6 +145,9 @@
                 document.getElementById('panelTitle').innerText = "DEV LEITSTELLE";
                 document.getElementById('devAccountCreator').style.display = 'block';
                 document.getElementById('devStressTest').style.display = 'block';
+                document.getElementById('devDbManager').style.display = 'block';
+                
+                socket.emit('getDBUsers');
             } else if(myRole === 'LEHRER') {
                 document.getElementById('adminPanel').style.display = 'block';
                 document.getElementById('panelTitle').innerText = "LEHRER LEITSTELLE";
@@ -166,6 +172,18 @@
             location.reload();
         }
 
+        function changeMyPassword() {
+            var newPass = prompt("Gib dein neues Passwort ein:");
+            if (newPass !== null && newPass.trim() !== "") {
+                socket.emit('changeOwnPassword', newPass.trim());
+            }
+        }
+
+        socket.on('passwordChangedSuccess', function(newPass) {
+            myPass = newPass;
+            sessionStorage.setItem('chatPass', newPass);
+        });
+
         function triggerPanic() {
             var grund = prompt("Grund für den PANIK-ALARM:");
             if (grund !== null && grund.trim() !== "") {
@@ -178,7 +196,6 @@
             }
         }
 
-        // Automatisierter Belastungstest (schickt schnell 10 Test-Nachrichten ab)
         function runStressTest() {
             for(let i = 1; i <= 10; i++) {
                 setTimeout(function() {
@@ -189,7 +206,7 @@
                         content: 'Automatisierter Belastungstest Nachricht #' + i, 
                         time: time 
                     });
-                }, i * 150); // Alle 150ms eine Nachricht
+                }, i * 150);
             }
         }
 
@@ -218,6 +235,34 @@
                 document.getElementById('newUserPass').value = "";
             } else {
                 alert("Bitte alle Felder ausfüllen!");
+            }
+        }
+
+        socket.on('dbUserListResponse', function(dbUsers) {
+            var html = '<table class="admin-table"><tr><th>Name</th><th>Rolle</th><th>Aktionen</th></tr>';
+            for(var i = 0; i < dbUsers.length; i++) {
+                html += '<tr>' +
+                        '<td>' + dbUsers[i].name + '</td>' +
+                        '<td>' + dbUsers[i].role + '</td>' +
+                        '<td>' +
+                        '<button onclick="changePass(\'' + dbUsers[i].name + '\')" style="padding:4px; width:auto; background:#ff8c00; margin-right:5px;">PW ÄNDERN</button>';
+                
+                if(dbUsers[i].name !== 'DEV') {
+                    html += '<button onclick="socket.emit(\'deleteDBUser\', \'' + dbUsers[i].name + '\')" style="padding:4px; width:auto; background:#800;">LÖSCHEN</button>';
+                } else {
+                    html += '<span style="color:#888; font-size:0.9em;">Geschützt</span>';
+                }
+                
+                html += '</td></tr>';
+            }
+            html += '</table>';
+            document.getElementById('dbUserListContainer').innerHTML = html;
+        });
+
+        function changePass(username) {
+            var newPass = prompt("Neues Passwort für " + username + ":");
+            if(newPass !== null && newPass.trim() !== "") {
+                socket.emit('changeDBPassword', { name: username, password: newPass.trim() });
             }
         }
 
@@ -263,10 +308,6 @@
                     adminHtml += '<span style="color: #888; font-size: 0.9em;">Geschützt</span>';
                 }
                 
-                if(myRole === 'DEV' && users[i].name !== 'Gurman') {
-                    adminHtml += ' <button onclick="socket.emit(\'deleteUser\', \'' + users[i].name + '\')" style="padding:4px; width:auto; background:#800;">LÖSCHEN</button>';
-                }
-                
                 adminHtml += '</td></tr>';
             }
             tableHtml += '</table>';
@@ -275,6 +316,7 @@
             document.getElementById('userListContainer').innerHTML = tableHtml;
             if(document.getElementById('adminPanel').style.display !== 'none') {
                 document.getElementById('adminUserList').innerHTML = adminHtml;
+                socket.emit('getDBUsers');
             }
         });
 

@@ -3,7 +3,7 @@ var app = express();
 var http = require('http').createServer(app);
 var io = require('socket.io')(http);
 var sqlite3 = require('sqlite3').verbose();
-var fs = require('fs'); // Modul zum Schreiben von Dateien
+var fs = require('fs');
 var db = new sqlite3.Database('funk.db');
 
 app.use(express.static('public'));
@@ -13,6 +13,8 @@ db.serialize(() => {
     db.run("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, password TEXT, role TEXT)", (err) => {
         if (!err) {
             db.run("INSERT OR IGNORE INTO users VALUES ('DEV', 'DEV', 'DEV')");
+            db.run("INSERT OR IGNORE INTO users VALUES ('Lehrer', '4321', 'LEHRER')");
+            db.run("INSERT OR IGNORE INTO users VALUES ('Schueler', '0000', 'SCHUELER')");
         }
     });
 });
@@ -90,6 +92,7 @@ io.on('connection', function(socket) {
             db.run("INSERT OR REPLACE INTO users (name, password, role) VALUES (?, ?, ?)", [data.name, data.password, data.role], (err) => {
                 if (!err) {
                     socket.emit('adminMsg', "User " + data.name + " erfolgreich erstellt!");
+                    sendDBUserList(socket);
                 } else {
                     socket.emit('adminMsg', "Fehler beim Erstellen.");
                 }
@@ -97,11 +100,51 @@ io.on('connection', function(socket) {
         }
     });
 
-    socket.on('deleteUser', (name) => {
+    socket.on('getDBUsers', () => {
         if (socket.role === 'DEV') {
+            sendDBUserList(socket);
+        }
+    });
+
+    socket.on('deleteDBUser', (name) => {
+        if (socket.role === 'DEV') {
+            if (name === 'DEV') {
+                socket.emit('adminMsg', "Der Haupt-DEV-Account kann nicht gelöscht werden!");
+                return;
+            }
             db.run("DELETE FROM users WHERE name = ?", [name], (err) => {
                 if (!err) {
-                    socket.emit('adminMsg', "User " + name + " gelöscht.");
+                    socket.emit('adminMsg', "Account " + name + " aus DB gelöscht.");
+                    sendDBUserList(socket);
+                } else {
+                    socket.emit('adminMsg', "Fehler beim Löschen.");
+                }
+            });
+        }
+    });
+
+    socket.on('changeDBPassword', (data) => {
+        if (socket.role === 'DEV') {
+            db.run("UPDATE users SET password = ? WHERE name = ?", [data.password, data.name], (err) => {
+                if (!err) {
+                    socket.emit('adminMsg', "Passwort für " + data.name + " geändert.");
+                    sendDBUserList(socket);
+                } else {
+                    socket.emit('adminMsg', "Fehler beim Ändern des Passworts.");
+                }
+            });
+        }
+    });
+
+    // Eigenes Passwort ändern (für alle eingeloggten Nutzer)
+    socket.on('changeOwnPassword', (newPassword) => {
+        if (socket.name) {
+            db.run("UPDATE users SET password = ? WHERE name = ?", [newPassword, socket.name], (err) => {
+                if (!err) {
+                    socket.emit('adminMsg', "Dein Passwort wurde erfolgreich geändert!");
+                    socket.emit('passwordChangedSuccess', newPassword);
+                } else {
+                    socket.emit('adminMsg', "Fehler beim Ändern des Passworts.");
                 }
             });
         }
@@ -110,7 +153,6 @@ io.on('connection', function(socket) {
     socket.on('data', (packet) => {
         if (packet.type === 'PRIO' && socket.role === 'SCHUELER') return;
 
-        // In log.txt schreiben mit aktuellem Datum und Uhrzeit
         var timestamp = new Date().toISOString().replace(/T/, ' ').replace(/\..+/, '');
         var logLine = `[${timestamp}] [${packet.type}] ${packet.name}: ${packet.content}\n`;
         
@@ -126,5 +168,13 @@ io.on('connection', function(socket) {
         io.emit('updateUserList', users);
     });
 });
+
+function sendDBUserList(socket) {
+    db.all("SELECT name, role FROM users", [], (err, rows) => {
+        if (!err) {
+            socket.emit('dbUserListResponse', rows);
+        }
+    });
+}
 
 http.listen(3000, '0.0.0.0', () => console.log('Server läuft auf Port 3000'));
