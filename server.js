@@ -12,9 +12,7 @@ app.use(express.json());
 db.serialize(() => {
     db.run("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, password TEXT, role TEXT)", (err) => {
         if (!err) {
-            db.run("INSERT OR IGNORE INTO users VALUES ('Gurman', 'Passwort', 'DEV')");
-            db.run("INSERT OR IGNORE INTO users VALUES ('Lehrer', '4321', 'LEHRER')");
-            db.run("INSERT OR IGNORE INTO users VALUES ('Schueler', '0000', 'SCHUELER')");
+            db.run("INSERT OR IGNORE INTO users VALUES ('DEV', 'DEV', 'DEV')");
         }
     });
 });
