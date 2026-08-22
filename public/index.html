@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { background: #000; color: #fff; font-family: sans-serif; padding: 15px; transition: background 0.2s; }
+        .msg-box { height: 200px; border: 1px solid #444; overflow-y: scroll; margin: 10px 0; padding: 10px; background: #111; }
+        
+        .msg-table { width: 100%; border-bottom: 1px solid #222; padding: 5px 0; }
+        .msg-cell-text { text-align: left; vertical-align: top; }
+        .msg-cell-name { text-align: right; vertical-align: top; padding-left: 10px; color: #888; font-weight: bold; font-size: 0.8em; white-space: nowrap; }
+        
+        input, select, button { width: 100%; padding: 12px; margin-bottom: 5px; border-radius: 5px; border: none; box-sizing: border-box; }
+        button { background: #00bfff; font-weight: bold; cursor: pointer; }
+        .logout-btn { background: #ff4500; margin-top: 10px; }
+        .panic-btn { background: #ff0000; color: #fff; margin-top: 10px; }
+        
+        /* Status-Tabelle */
+        .status-table { width: 100%; border-collapse: collapse; margin-top: 15px; background: #111; border: 1px solid #444; font-size: 1.1em; }
+        .status-table th, .status-table td { border: 1px solid #444; padding: 10px; text-align: left; }
+        .status-table th { background: #222; color: #00bfff; }
+        
+        .status-available { color: #00ff00; font-weight: bold; }
+        .status-busy { color: #ff4500; font-weight: bold; }
+        .status-pause { color: #ffcc00; font-weight: bold; }
+        .status-emergency { color: #ff0055; font-weight: bold; }
+
+        /* Horizontale Tabelle für die Status-Knöpfe */
+        .status-btn-table { width: 100%; border-collapse: collapse; margin-top: 10px; background: #111; border: 1px solid #444; }
+        .status-btn-table td { padding: 5px; text-align: center; }
+        .status-btn-table button { margin-bottom: 0; }
+
+        .admin-table { width: 100%; font-size: 0.9em; border-collapse: collapse; margin-top: 5px; }
+        .admin-table th, .admin-table td { border: 1px solid #444; padding: 8px; text-align: left; }
+    </style>
+</head>
+<body>
+    <div id="setup">
+        <input id="nameInput" placeholder="Dein Name...">
+        <input id="passInput" type="password" placeholder="Passwort...">
+        <button onclick="login()">ANMELDEN</button>
+    </div>
+
+    <div id="chat" style="display:none;">
+        <!-- Aktueller Status ganz oben -->
+        <div style="background: #111; border: 1px solid #444; padding: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; border-radius: 5px;">
+            <h3 style="margin:0;">STATUS: <span id="myStatus" style="color: #00ff00;">Verfügbar</span></h3>
+            <div>
+                <span id="roleTag" style="font-size: 0.8em; color: #ff00ff; margin-right: 10px;"></span>
+                <span id="displayName" style="font-weight: bold; color: #00bfff;"></span>
+            </div>
+        </div>
+        
+        <button class="logout-btn" onclick="logout()">AUSLOGGEN</button>
+        <button class="panic-btn" onclick="triggerPanic()">PANIK BUTTON</button>
+
+        <div class="msg-box" id="history"></div>
+        <input id="msgInput" placeholder="Nachricht...">
+        <button onclick="send('CHAT', document.getElementById('msgInput').value)">SENDEN</button>
+        
+        <!-- Status-Anzeige als Tabelle unter dem Chat -->
+        <div style="margin-top: 20px;">
+            <h3 style="margin-bottom: 5px; color: #aaa;">AKTIVE STATIONEN & STATUS</h3>
+            <div id="userListContainer"></div>
+        </div>
+
+        <!-- Horizontale Tabelle für Status-Knöpfe unter der Status-Tabelle -->
+        <table class="status-btn-table">
+            <tr>
+                <td><button onclick="setStatus('Verfügbar')" style="background: #28a745; color:#fff;">Verfügbar</button></td>
+                <td><button onclick="setStatus('Beschäftigt')" style="background: #ff4500; color:#fff;">Beschäftigt</button></td>
+                <td><button onclick="setStatus('Pause')" style="background: #ffc107; color:#000;">Pause</button></td>
+                <td><button onclick="setStatus('Notrufbereitschaft')" style="background: #dc3545; color:#fff;">Notrufbereitschaft</button></td>
+            </tr>
+        </table>
+        
+        <!-- Admin / Leitstellen Bereich -->
+        <div id="adminPanel" style="display:none; border: 2px solid red; padding: 10px; margin-top: 15px; background: #1a0000;">
+            <h3 id="panelTitle" style="margin-top:0; color:red;">LEITSTELLE</h3>
+            
+            <button onclick="socket.emit('clearChat')" style="background: #ff8c00; color:#fff; margin-bottom: 10px;">CHAT LEEREN</button>
+            
+            <!-- DEV Belastungstest Button -->
+            <div id="devStressTest" style="display:none; margin-bottom: 10px;">
+                <button onclick="runStressTest()" style="background: #9c27b0; color:#fff;">Belastungstest starten (10 Nachrichten)</button>
+            </div>
+            
+            <div id="adminUserList"></div>
+
+            <!-- Nur für DEV sichtbar: Account-Erstellung -->
+            <div id="devAccountCreator" style="display:none; margin-top: 15px; border-top: 1px solid #555; padding-top: 10px;">
+                <h4 style="margin:5px 0;">Neuen Account anlegen:</h4>
+                <input id="newUserName" placeholder="Benutzername">
+                <input id="newUserPass" placeholder="Passwort">
+                <select id="newUserRole">
+                    <option value="SCHUELER">SCHUELER</option>
+                    <option value="LEHRER">LEHRER</option>
+                    <option value="DEV">DEV</option>
+                </select>
+                <button onclick="createNewUser()" style="background: #28a745; color:#fff;">Account erstellen</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        var socket = io();
+        var myName = sessionStorage.getItem('chatName');
+        var myPass = sessionStorage.getItem('chatPass');
+        var myRole = '';
+        var hasInteracted = false;
+
+        socket.on('pingCheck', function() {
+            socket.emit('pongResponse');
+        });
+
+        function login() {
+            var nameVal = document.getElementById('nameInput').value.trim();
+            var passVal = document.getElementById('passInput').value.trim();
+            if(nameVal !== "" && passVal !== "") {
+                socket.emit('login', { name: nameVal, password: passVal });
+            } else {
+                alert("Bitte Name und Passwort eingeben!");
+            }
+        }
+
+        socket.on('loginSuccess', function(data) {
+            myName = data.name;
+            myRole = data.role;
+            sessionStorage.setItem('chatName', myName);
+            sessionStorage.setItem('chatPass', document.getElementById('passInput').value);
+            
+            document.getElementById('displayName').innerText = myName;
+            document.getElementById('roleTag').innerText = "[" + myRole + "]";
+            hasInteracted = true;
+            
+            document.getElementById('setup').style.display = 'none';
+            document.getElementById('chat').style.display = 'block';
+
+            if(myRole === 'DEV') {
+                document.getElementById('adminPanel').style.display = 'block';
+                document.getElementById('panelTitle').innerText = "DEV LEITSTELLE";
+                document.getElementById('devAccountCreator').style.display = 'block';
+                document.getElementById('devStressTest').style.display = 'block';
+            } else if(myRole === 'LEHRER') {
+                document.getElementById('adminPanel').style.display = 'block';
+                document.getElementById('panelTitle').innerText = "LEHRER LEITSTELLE";
+            }
+        });
+
+        socket.on('loginError', function(msg) {
+            alert(msg);
+        });
+
+        socket.on('adminMsg', function(msg) {
+            alert(msg);
+        });
+
+        socket.on('clearHistory', function() {
+            document.getElementById('history').innerHTML = "";
+        });
+
+        function logout() {
+            sessionStorage.removeItem('chatName');
+            sessionStorage.removeItem('chatPass');
+            location.reload();
+        }
+
+        function triggerPanic() {
+            var grund = prompt("Grund für den PANIK-ALARM:");
+            if (grund !== null && grund.trim() !== "") {
+                socket.emit('data', { 
+                    type: 'PANIK', 
+                    name: myName, 
+                    content: 'PANIK! ' + grund, 
+                    time: new Date().toLocaleTimeString().substring(0,5) 
+                });
+            }
+        }
+
+        // Automatisierter Belastungstest (schickt schnell 10 Test-Nachrichten ab)
+        function runStressTest() {
+            for(let i = 1; i <= 10; i++) {
+                setTimeout(function() {
+                    var time = new Date().toLocaleTimeString().substring(0,5);
+                    socket.emit('data', { 
+                        type: 'TEST', 
+                        name: myName + '_StressBot', 
+                        content: 'Automatisierter Belastungstest Nachricht #' + i, 
+                        time: time 
+                    });
+                }, i * 150); // Alle 150ms eine Nachricht
+            }
+        }
+
+        if(myName && myPass) {
+            socket.emit('login', { name: myName, password: myPass });
+        }
+
+        function setStatus(s) {
+            socket.emit('setStatus', s);
+            var statusEl = document.getElementById('myStatus');
+            statusEl.innerText = s;
+            
+            if(s === 'Verfügbar') statusEl.style.color = '#00ff00';
+            else if(s === 'Beschäftigt') statusEl.style.color = '#ff4500';
+            else if(s === 'Pause') statusEl.style.color = '#ffcc00';
+            else if(s === 'Notrufbereitschaft') statusEl.style.color = '#ff0055';
+        }
+
+        function createNewUser() {
+            var uName = document.getElementById('newUserName').value.trim();
+            var uPass = document.getElementById('newUserPass').value.trim();
+            var uRole = document.getElementById('newUserRole').value;
+            if(uName && uPass) {
+                socket.emit('addUser', { name: uName, password: uPass, role: uRole });
+                document.getElementById('newUserName').value = "";
+                document.getElementById('newUserPass').value = "";
+            } else {
+                alert("Bitte alle Felder ausfüllen!");
+            }
+        }
+
+        function send(type, content) {
+            if(content.trim() === "") return;
+            var time = new Date().toLocaleTimeString().substring(0,5);
+            socket.emit('data', { type: type, name: myName, content: content, time: time });
+            document.getElementById('msgInput').value = "";
+        }
+
+        document.getElementById('msgInput').addEventListener('keypress', function (e) {
+            if (e.keyCode === 13) {
+                send('CHAT', document.getElementById('msgInput').value);
+            }
+        });
+
+        socket.on('updateUserList', function(users) {
+            var tableHtml = '<table class="status-table"><tr><th>Benutzer</th><th>Rolle</th><th>Status</th></tr>';
+            var adminHtml = '<table class="admin-table"><tr><th>Name</th><th>Rolle</th><th>Status</th><th>IP & Ping</th><th>Aktion</th></tr>';
+            
+            for(var i = 0; i < users.length; i++) {
+                var statusClass = 'status-available';
+                if(users[i].status === 'Beschäftigt') statusClass = 'status-busy';
+                else if(users[i].status === 'Pause') statusClass = 'status-pause';
+                else if(users[i].status === 'Notrufbereitschaft') statusClass = 'status-emergency';
+                
+                tableHtml += '<tr>' +
+                             '<td><strong>' + users[i].name + '</strong></td>' +
+                             '<td>' + users[i].role + '</td>' +
+                             '<td class="' + statusClass + '">' + users[i].status + '</td>' +
+                             '</tr>';
+
+                adminHtml += '<tr>' +
+                             '<td>' + users[i].name + '</td>' +
+                             '<td>' + users[i].role + '</td>' +
+                             '<td>' + users[i].status + '</td>' +
+                             '<td>' + users[i].ip + ' (' + users[i].ping + 'ms)</td>' +
+                             '<td>';
+                
+                if (users[i].role !== 'DEV') {
+                    adminHtml += '<button onclick="socket.emit(\'kick\', \'' + users[i].id + '\')" style="padding:4px; width:auto; background:#ff4500;">KICK</button>';
+                } else {
+                    adminHtml += '<span style="color: #888; font-size: 0.9em;">Geschützt</span>';
+                }
+                
+                if(myRole === 'DEV' && users[i].name !== 'Gurman') {
+                    adminHtml += ' <button onclick="socket.emit(\'deleteUser\', \'' + users[i].name + '\')" style="padding:4px; width:auto; background:#800;">LÖSCHEN</button>';
+                }
+                
+                adminHtml += '</td></tr>';
+            }
+            tableHtml += '</table>';
+            adminHtml += '</table>';
+
+            document.getElementById('userListContainer').innerHTML = tableHtml;
+            if(document.getElementById('adminPanel').style.display !== 'none') {
+                document.getElementById('adminUserList').innerHTML = adminHtml;
+            }
+        });
+
+        socket.on('kicked', function() {
+            sessionStorage.removeItem('chatName');
+            sessionStorage.removeItem('chatPass');
+            alert("Du wurdest aus dem System entfernt.");
+            location.reload();
+        });
+
+        socket.on('data', function(packet) {
+            var div = document.getElementById('history');
+            div.innerHTML += '<table class="msg-table">' +
+                             '<tr>' +
+                             '<td class="msg-cell-text"><strong>' + packet.time + ' [' + packet.type + ']</strong> ' + packet.content + '</td>' +
+                             '<td class="msg-cell-name">' + packet.name + '</td>' +
+                             '</tr>' +
+                             '</table>';
+            div.scrollTop = div.scrollHeight;
+
+            if (packet.type === 'PANIK') {
+                var blinkCount = 0;
+                var blink = setInterval(function() {
+                    document.body.style.background = (blinkCount % 2 === 0) ? "#800" : "#000";
+                    blinkCount++;
+                    if(blinkCount >= 20) clearInterval(blink);
+                }, 500);
+                if (navigator.vibrate) navigator.vibrate(1000);
+            } else {
+                var currentStatus = document.getElementById('myStatus').innerText;
+                if (currentStatus === 'Verfügbar' && hasInteracted) {
+                    if (navigator.vibrate) navigator.vibrate(200);
+                }
+            }
+        });
+    </script>
+</body>
+</html>
